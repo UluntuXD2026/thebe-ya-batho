@@ -34,6 +34,7 @@ import ProfileScreen from "./Profilescreen";
 import * as Notifications from "expo-notifications";
 import Constants from "expo-constants";
 import { savePushToken } from "../../lib/api";
+import { markNotificationsByEmergency } from "../../lib/api";
 
 type MyToken = {
   userid: string;
@@ -42,8 +43,12 @@ type MyToken = {
 };
 
 const contactName = (contact: EmergencyContact) =>
-  [contact.to.firstName, contact.to.lastName].filter(Boolean).join(" ") ||
-  contact.to.number;
+  contact.appUser
+    ? [contact.to?.firstName, contact.to?.lastName].filter(Boolean).join(" ") ||
+      contact.to?.number ||
+      contact.toNumber ||
+      "Unknown"
+    : contact.toNumber || "Unknown";
 
 const COLORS = {
   primary: "#E8573A",
@@ -525,6 +530,33 @@ const HomePage: React.FC<Props> = ({
     };
   }, [token]);
 
+  useEffect(() => {
+    if (!token) return;
+
+    const subscription = Notifications.addNotificationResponseReceivedListener(
+      (response) => {
+        const data = response.notification.request.content.data as any;
+        const content = response.notification.request.content;
+
+        if (data?.emergencyId) {
+          setSelectedEmergency({
+            _id: data.emergencyId,
+            title: content.title,
+            body: content.body,
+            data,
+          });
+          markNotificationsByEmergency(token, data.emergencyId)
+            .then(getNotifications) // refresh the unread list/badge count once it's actually marked
+            .catch(() => {});
+
+          setShowEmergencyScreen(true);
+        }
+      },
+    );
+
+    return () => subscription.remove();
+  }, [token]);
+
   const refreshContacts = () => {
     if (!token) return;
     getEmergencyContacts(token)
@@ -943,11 +975,14 @@ const HomePage: React.FC<Props> = ({
                   <MessageRow
                     key={contact._id}
                     name={contactName(contact)}
-                    preview={contact.to.number}
+                    preview={contact.to?.number || contact.toNumber || ""}
                     time=""
                     onPress={
                       communityTab === "Contacts"
-                        ? () => Linking.openURL(`tel:${contact.to.number}`)
+                        ? () =>
+                            Linking.openURL(
+                              `tel:${contact.to?.number || contact.toNumber || ""}`,
+                            )
                         : undefined
                     }
                   />
@@ -987,21 +1022,33 @@ const HomePage: React.FC<Props> = ({
             </Text>
 
             <View style={modalStyles.btnRow}>
-              <TouchableOpacity
-                style={modalStyles.cancelBtn}
-                onPress={handleCancelEmergency}
-                activeOpacity={0.8}
-              >
-                <Text style={modalStyles.cancelText}>Cancel</Text>
-              </TouchableOpacity>
+              {activeNotification?.data?.emergencyId ? (
+                <>
+                  <TouchableOpacity
+                    style={modalStyles.cancelBtn}
+                    onPress={handleCancelEmergency}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={modalStyles.cancelText}>Cancel</Text>
+                  </TouchableOpacity>
 
-              <TouchableOpacity
-                style={modalStyles.attendBtn}
-                onPress={handleAttendEmergency}
-                activeOpacity={0.8}
-              >
-                <Text style={modalStyles.attendText}>Attend Emergency</Text>
-              </TouchableOpacity>
+                  <TouchableOpacity
+                    style={modalStyles.attendBtn}
+                    onPress={handleAttendEmergency}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={modalStyles.attendText}>Attend Emergency</Text>
+                  </TouchableOpacity>
+                </>
+              ) : (
+                <TouchableOpacity
+                  style={[modalStyles.attendBtn, { flex: 1 }]}
+                  onPress={handleCancelEmergency}
+                  activeOpacity={0.8}
+                >
+                  <Text style={modalStyles.attendText}>OK</Text>
+                </TouchableOpacity>
+              )}
             </View>
           </View>
         </View>

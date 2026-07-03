@@ -44,7 +44,8 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Allow Thebe Ya Batho to use your location to dispatch responders to you instantly."
+          "locationAlwaysAndWhenInUsePermission": "Allow Thebe Ya Batho to use your location to dispatch responders to you instantly.",
+          "isAndroidBackgroundLocationEnabled": true
         }
       ],
       [
@@ -53,7 +54,8 @@
           "icon": "./assets/images/icon.png",
           "color": "#E8573A"
         }
-      ]
+      ],
+      "expo-image"
     ],
     "experiments": {
       "typedRoutes": true,

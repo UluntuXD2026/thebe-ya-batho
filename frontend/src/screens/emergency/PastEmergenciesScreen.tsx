@@ -6,6 +6,7 @@ import {
   SafeAreaView,
   ScrollView,
   TouchableOpacity,
+  ActivityIndicator,
 } from "react-native";
 
 import { SvgXml } from "react-native-svg";
@@ -188,6 +189,7 @@ const PastEmergenciesScreen = ({
 
   const [data, setData] = useState<Emergency[]>([]);
   const [loading, setLoading] = useState(true);
+  const [resolvingId, setResolvingId] = useState<string | null>(null);
 
   const load = async () => {
     if (!token) {
@@ -203,6 +205,7 @@ const PastEmergenciesScreen = ({
       });
 
       const json = await res.json();
+      console.log("getEmergency response:", json);
       setData(json);
     } catch (err) {
       console.log(err);
@@ -216,19 +219,23 @@ const PastEmergenciesScreen = ({
   }, [token]);
 
   const onResolve = async (id: string) => {
-    if (!token) return;
+    if (!token || resolvingId) return;
 
-    const res = await fetch(`${API_BASE_URL}/emergency/resolve/${id}`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
+    setResolvingId(id);
+    try {
+      const res = await fetch(`${API_BASE_URL}/emergency/resolve/${id}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
 
-    const data = await res.json();
-
-    load();
-    console.log(data);
+      const data = await res.json();
+      console.log(data);
+      await load();
+    } finally {
+      setResolvingId(null);
+    }
   };
 
   return (
@@ -254,13 +261,17 @@ const PastEmergenciesScreen = ({
 
               <Text style={styles.time}>{item.createdAt}</Text>
               {item.status === "active" ? (
-                <TouchableOpacity style={styles.resolveBtn} activeOpacity={0.8}>
-                  <Text
-                    style={styles.resolveText}
-                    onPress={() => onResolve(item._id)}
-                  >
-                    Resolve
-                  </Text>
+                <TouchableOpacity
+                  style={styles.resolveBtn}
+                  activeOpacity={0.8}
+                  onPress={() => onResolve(item._id)}
+                  disabled={resolvingId !== null}
+                >
+                  {resolvingId === item._id ? (
+                    <ActivityIndicator size="small" color="#fff" />
+                  ) : (
+                    <Text style={styles.resolveText}>Resolve</Text>
+                  )}
                 </TouchableOpacity>
               ) : null}
             </View>

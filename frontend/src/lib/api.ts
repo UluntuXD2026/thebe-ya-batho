@@ -47,7 +47,9 @@ export const completeProfile = (token: string, firstName: string, lastName: stri
 export interface EmergencyContact {
   _id: string;
   status: 'pending' | 'accepted' | 'rejected';
-  to: { _id: string; firstName?: string; lastName?: string; number: string };
+  appUser: boolean;
+  toNumber?: string;
+  to?: { _id: string; firstName?: string; lastName?: string; number: string };
 }
 
 export const getEmergencyContacts = (token: string) =>
@@ -80,4 +82,10 @@ export const savePushToken = (token: string, pushToken: string) =>
     method: 'POST',
     token,
     body: { pushToken },
+  });
+
+export const markNotificationsByEmergency = (token: string, emergencyId: string) =>
+  request<{ message: string }>(`/notifications/mark-read-by-emergency/${emergencyId}`, {
+    method: 'POST',
+    token,
   });

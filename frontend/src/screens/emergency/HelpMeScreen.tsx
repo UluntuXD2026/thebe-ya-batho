@@ -10,7 +10,8 @@ import {
   Linking,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import * as Location from "expo-location"
+import { ActivityIndicator } from "react-native";
+import * as Location from "expo-location";
 
 import SOSScreen from "./SOSScreen";
 
@@ -51,6 +52,8 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
   const [showSOS, setShowSOS] = useState(false);
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(40)).current;
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [activeAlertId, setActiveAlertId] = useState<string | null>(null);
 
   useEffect(() => {
     Animated.parallel([
@@ -71,6 +74,7 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
   const handleSelect = async (option: EmergencyOption) => {
     // Try to get a location fix, but never let a location failure block the
     // call — dialing emergency services matters more than having coordinates.
+    setSelectedId(option.id);
     let lat: number | undefined;
     let lng: number | undefined;
 
@@ -104,7 +108,8 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
         },
         body: JSON.stringify({
           type: option.id,
-          location: lat !== undefined && lng !== undefined ? { lat, lng } : undefined,
+          location:
+            lat !== undefined && lng !== undefined ? { lat, lng } : undefined,
         }),
       });
 
@@ -112,17 +117,19 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
         throw new Error(`Server responded with ${res.status}`);
       }
 
-      await res.json();
+      const responseData = await res.json();
       notifiedContacts = true;
+      setActiveAlertId(responseData.alertId ?? null);
     } catch (error) {
       console.error("Emergency alert error:", error);
       alert(
-        "Couldn't reach the server, so your emergency contacts may not have been notified. Dialing emergency services now."
+        "Couldn't reach the server, so your emergency contacts may not have been notified. Dialing emergency services now.",
       );
     }
 
     // Always dial, regardless of whether the backend call succeeded.
     Linking.openURL(`tel:${option.number}`);
+    setSelectedId(null);
 
     if (notifiedContacts) {
       setShowSOS(true);
@@ -148,7 +155,11 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
   );
 
   if (showSOS) {
-    return <SOSScreen onCancel={() => setShowSOS(false)} />;
+    <SOSScreen
+      token={token}
+      emergencyId={activeAlertId}
+      onCancel={() => setShowSOS(false)}
+    />
   }
 
   return (
@@ -173,8 +184,13 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
               style={styles.optionBtn}
               onPress={() => handleSelect(option)}
               activeOpacity={0.7}
+              disabled={selectedId !== null}
             >
-              <Text style={styles.optionText}>{option.label}</Text>
+              {selectedId === option.id ? (
+                <ActivityIndicator color={COLORS.primary} />
+              ) : (
+                <Text style={styles.optionText}>{option.label}</Text>
+              )}
             </TouchableOpacity>
           ))}
         </View>

@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useCallback } from 'react';
+import React, { useRef, useEffect, useCallback, useState } from "react";
 import {
   View,
   Text,
@@ -8,24 +8,28 @@ import {
   Animated,
   Easing,
   Platform,
-} from 'react-native';
-import { SvgXml } from 'react-native-svg';
-import { SafeAreaView } from 'react-native-safe-area-context';
+  ActivityIndicator,
+  Alert,
+} from "react-native";
+import { SvgXml } from "react-native-svg";
+import { SafeAreaView } from "react-native-safe-area-context";
 
-import { useResponsive } from '@/constants/responsive';
-import { useHardwareBack } from '@/hooks/useHardwareBack';
+import { API_BASE_URL } from "@/lib/config";
+
+import { useResponsive } from "@/constants/responsive";
+import { useHardwareBack } from "@/hooks/useHardwareBack";
 
 const COLORS = {
-  pageBg: '#1E2347',
-  titleText: '#FFFFFF',
-  bodyText: '#C8CCE8',
-  sosRed: '#D72B2B',
-  sosRedDark: '#A01F1F',
-  sosGlow: 'rgba(215, 43, 43, 0.25)',
-  ringColor: 'rgba(215, 43, 43, 0.35)',
-  cancelBtn: '#E8573A',
-  callBtn: '#34C759',
-  white: '#FFFFFF',
+  pageBg: "#1E2347",
+  titleText: "#FFFFFF",
+  bodyText: "#C8CCE8",
+  sosRed: "#D72B2B",
+  sosRedDark: "#A01F1F",
+  sosGlow: "rgba(215, 43, 43, 0.25)",
+  ringColor: "rgba(215, 43, 43, 0.35)",
+  cancelBtn: "#E8573A",
+  callBtn: "#34C759",
+  white: "#FFFFFF",
 };
 
 const SOS_SIZE = 120;
@@ -43,17 +47,24 @@ const cancelXml = `<svg width="20" height="20" viewBox="0 0 20 20" fill="none" x
 <path d="M0.395508 17.4756C0.0146484 17.8564 0 18.501 0.395508 18.8818C0.776367 19.2773 1.4209 19.2627 1.80176 18.8818L9.63867 11.0449L17.4756 18.8818C17.8564 19.2627 18.501 19.2773 18.8818 18.8818C19.2773 18.501 19.2627 17.8564 18.8818 17.4756L11.0449 9.63867L18.8818 1.78711C19.2627 1.40625 19.2773 0.776367 18.8818 0.395508C18.501 0 17.8564 0.0146484 17.4756 0.395508L9.63867 8.23242L1.80176 0.395508C1.4209 0.0146484 0.776367 0 0.395508 0.395508C0 0.776367 0.0146484 1.40625 0.395508 1.78711L8.23242 9.63867L0.395508 17.4756Z" fill="white"/>
 </svg>`;
 
-const CancelIcon: React.FC = () => <SvgXml xml={cancelXml} width={20} height={20} />;
+const CancelIcon: React.FC = () => (
+  <SvgXml xml={cancelXml} width={20} height={20} />
+);
 
 // ── Call icon ─────────────────────────────────────────────────────────────────
 const callXml = `<svg width="27" height="27" viewBox="0 0 27 27" fill="none" xmlns="http://www.w3.org/2000/svg">
 <path d="M24.7188 26.25C21.6806 26.25 18.6788 25.5877 15.7135 24.263C12.7483 22.9384 10.0503 21.0608 7.61979 18.6302C5.18924 16.1997 3.31163 13.5017 1.98698 10.5365C0.662327 7.57118 0 4.56945 0 1.53125C0 1.09375 0.145833 0.729167 0.4375 0.4375C0.729167 0.145833 1.09375 0 1.53125 0H7.4375C7.77778 0 8.0816 0.115451 8.34896 0.346354C8.61632 0.577257 8.77431 0.850694 8.82292 1.16667L9.77083 6.27083C9.81944 6.65972 9.80729 6.98785 9.73438 7.25521C9.66146 7.52257 9.52778 7.75347 9.33333 7.94792L5.79688 11.5208C6.28299 12.4201 6.86024 13.2891 7.52865 14.1276C8.19705 14.9661 8.93229 15.7743 9.73438 16.5521C10.4878 17.3056 11.2778 18.0043 12.1042 18.6484C12.9306 19.2925 13.8056 19.8819 14.7292 20.4167L18.1562 16.9896C18.375 16.7708 18.6606 16.6068 19.013 16.4974C19.3655 16.388 19.7118 16.3576 20.0521 16.4062L25.0833 17.4271C25.4236 17.5243 25.7031 17.7005 25.9219 17.9557C26.1406 18.2109 26.25 18.4965 26.25 18.8125V24.7188C26.25 25.1563 26.1042 25.5208 25.8125 25.8125C25.5208 26.1042 25.1563 26.25 24.7188 26.25Z" fill="white"/>
 </svg>`;
 
-const CallIcon: React.FC = () => <SvgXml xml={callXml} width={27} height={27} />;
+const CallIcon: React.FC = () => (
+  <SvgXml xml={callXml} width={27} height={27} />
+);
 
 // ── Pulsing ring ──────────────────────────────────────────────────────────────
-const PulseRing: React.FC<{ delay: number; maxScale: number }> = ({ delay, maxScale }) => {
+const PulseRing: React.FC<{ delay: number; maxScale: number }> = ({
+  delay,
+  maxScale,
+}) => {
   const scaleAnim = useRef(new Animated.Value(1)).current;
   const opacityAnim = useRef(new Animated.Value(0.7)).current;
 
@@ -77,10 +88,18 @@ const PulseRing: React.FC<{ delay: number; maxScale: number }> = ({ delay, maxSc
             }),
           ]),
           Animated.parallel([
-            Animated.timing(scaleAnim, { toValue: 1, duration: 0, useNativeDriver: true }),
-            Animated.timing(opacityAnim, { toValue: 0.7, duration: 0, useNativeDriver: true }),
+            Animated.timing(scaleAnim, {
+              toValue: 1,
+              duration: 0,
+              useNativeDriver: true,
+            }),
+            Animated.timing(opacityAnim, {
+              toValue: 0.7,
+              duration: 0,
+              useNativeDriver: true,
+            }),
           ]),
-        ])
+        ]),
       ).start();
 
     pulse();
@@ -107,14 +126,17 @@ const PulseRing: React.FC<{ delay: number; maxScale: number }> = ({ delay, maxSc
 // ── Main Component ────────────────────────────────────────────────────────────
 interface Props {
   onCancel?: () => void;
+  token?: string;
+  emergencyId?: string | null;
 }
 
-const SOSScreen: React.FC<Props> = ({ onCancel }) => {
+const SOSScreen: React.FC<Props> = ({ onCancel, token, emergencyId }) => {
   const { width, height, moderateScale } = useResponsive();
   // Cap the SOS area so it never becomes an absurdly tall/short box on
   // unusual aspect ratios (landscape, tablets, ultra-tall phones).
   const sosAreaSize = Math.min(width, height * 0.5) * 0.85;
   const actionBtnSize = moderateScale(60);
+  const [resolving, setResolving] = useState(false);
 
   const fadeAnim = useRef(new Animated.Value(0)).current;
   // Subtle SOS button breathe
@@ -143,7 +165,7 @@ const SOSScreen: React.FC<Props> = ({ onCancel }) => {
           easing: Easing.inOut(Easing.ease),
           useNativeDriver: true,
         }),
-      ])
+      ]),
     ).start();
   }, []);
 
@@ -163,7 +185,37 @@ const SOSScreen: React.FC<Props> = ({ onCancel }) => {
 
   const handleCall = () => {
     // Linking.openURL('tel:10111') or connect to dispatcher
-    console.log('Call emergency services');
+    console.log("Call emergency services");
+  };
+
+  const handleResolve = () => {
+    if (!token || !emergencyId || resolving) return;
+
+    Alert.alert(
+      "Resolve Emergency?",
+      "This will mark your emergency as resolved and notify your emergency contacts that you're safe.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Resolve",
+          style: "destructive",
+          onPress: async () => {
+            setResolving(true);
+            try {
+              await fetch(`${API_BASE_URL}/emergency/resolve/${emergencyId}`, {
+                method: "POST",
+                headers: { Authorization: `Bearer ${token}` },
+              });
+            } catch (err) {
+              console.log("Resolve failed:", err);
+            } finally {
+              setResolving(false);
+              onCancel?.();
+            }
+          },
+        },
+      ],
+    );
   };
 
   // Equal delay steps & matching max scale so rings stay evenly spaced as they expand
@@ -183,9 +235,8 @@ const SOSScreen: React.FC<Props> = ({ onCancel }) => {
         <View style={styles.headingBlock}>
           <Text style={styles.title}>Requesting help</Text>
           <Text style={styles.body}>
-            Please hold on, we are reaching out for assistance. Your emergency
-            contacts and nearby rescue services will be alerted to your request
-            for help.
+            we have reached out for assistance. Your emergency contacts have
+            been alerted to your request for help.
           </Text>
         </View>
 
@@ -213,38 +264,26 @@ const SOSScreen: React.FC<Props> = ({ onCancel }) => {
 
         {/* ── Action buttons ── */}
         <View style={styles.actionRow}>
-          {/* Cancel */}
           <TouchableOpacity
-            style={[
-              styles.actionBtn,
-              styles.cancelBtn,
-              {
-                width: actionBtnSize,
-                height: actionBtnSize,
-                borderRadius: actionBtnSize / 2,
-              },
-            ]}
+            style={[styles.actionBtnWide, styles.cancelBtn]}
             onPress={handleCancel}
             activeOpacity={0.8}
+            disabled={resolving}
           >
-            <CancelIcon />
+            <Text style={styles.actionBtnText}>Return to Home</Text>
           </TouchableOpacity>
 
-          {/* Call */}
           <TouchableOpacity
-            style={[
-              styles.actionBtn,
-              styles.callBtn,
-              {
-                width: actionBtnSize,
-                height: actionBtnSize,
-                borderRadius: actionBtnSize / 2,
-              },
-            ]}
-            onPress={handleCall}
+            style={[styles.actionBtnWide, styles.callBtn]}
+            onPress={handleResolve}
             activeOpacity={0.8}
+            disabled={resolving}
           >
-            <CallIcon />
+            {resolving ? (
+              <ActivityIndicator color="#FFF" />
+            ) : (
+              <Text style={styles.actionBtnText}>Resolve Emergency</Text>
+            )}
           </TouchableOpacity>
         </View>
       </Animated.View>
@@ -261,44 +300,44 @@ const styles = StyleSheet.create({
   },
   inner: {
     flex: 1,
-    alignItems: 'center',
+    alignItems: "center",
     paddingHorizontal: 28,
     paddingTop: 32,
-    paddingBottom: Platform.OS === 'ios' ? 24 : 32,
+    paddingBottom: Platform.OS === "ios" ? 24 : 32,
   },
 
   // Heading
   headingBlock: {
-    alignItems: 'center',
+    alignItems: "center",
     marginBottom: 48,
   },
   title: {
     fontSize: 26,
-    fontWeight: '700',
+    fontWeight: "700",
     color: COLORS.titleText,
     marginBottom: 16,
-    textAlign: 'center',
+    textAlign: "center",
   },
   body: {
     fontSize: 15,
     color: COLORS.bodyText,
-    textAlign: 'center',
+    textAlign: "center",
     lineHeight: 24,
   },
 
   // SOS area (width/height applied inline via sosAreaSize, see component)
   sosContainer: {
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
   },
 
   // Pulse ring
   ring: {
-    position: 'absolute',
+    position: "absolute",
     borderWidth: 1.5,
     borderColor: COLORS.ringColor,
-    borderStyle: 'dashed',
-    backgroundColor: 'transparent',
+    borderStyle: "dashed",
+    backgroundColor: "transparent",
   },
 
   // SOS button
@@ -307,8 +346,8 @@ const styles = StyleSheet.create({
     height: SOS_SIZE,
     borderRadius: SOS_SIZE / 2,
     backgroundColor: COLORS.sosRed,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
     shadowColor: COLORS.sosRed,
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.9,
@@ -318,22 +357,37 @@ const styles = StyleSheet.create({
   },
 
   spacer: { flex: 1 },
-
-  // Bottom action row
-  actionRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    width: '70%',
-    marginBottom: 8,
-  },
-  // width/height/borderRadius applied inline via actionBtnSize, see component
   actionBtn: {
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.4,
     shadowRadius: 8,
     elevation: 6,
+  },
+  actionRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    width: "100%",
+    gap: 12,
+    marginBottom: 8,
+  },
+  actionBtnWide: {
+    flex: 1,
+    paddingVertical: 16,
+    borderRadius: 50,
+    justifyContent: "center",
+    alignItems: "center",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.4,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  actionBtnText: {
+    color: "#FFF",
+    fontSize: 14,
+    fontWeight: "700",
+    letterSpacing: 0.3,
   },
   cancelBtn: {
     backgroundColor: COLORS.cancelBtn,

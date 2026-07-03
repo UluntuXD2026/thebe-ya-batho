@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Notifications from "expo-notifications";
 
 import { useHardwareBack } from "@/hooks/useHardwareBack";
 import { loginNumber } from "@/lib/api";
@@ -70,6 +71,23 @@ export default function HomeScreen() {
     };
 
     loadSession();
+  }, []);
+
+  useEffect(() => {
+    const subscription = Notifications.addNotificationResponseReceivedListener(
+      (response) => {
+        const data = response.notification.request.content.data;
+        if (
+          data?.type === "contact-request" ||
+          data?.type === "contact-accepted" ||
+          data?.type === "contact-rejected"
+        ) {
+          setScreen("home");
+        }
+      },
+    );
+
+    return () => subscription.remove();
   }, []);
 
   useHardwareBack(
@@ -148,11 +166,11 @@ export default function HomeScreen() {
         onVerified={async (token, firstName) => {
           await saveToken(token);
           setAccessToken(token);
-          
-          const safeName = firstName ?? ""
 
-          await AsyncStorage.setItem("firstName", safeName)
-          setUserFirstName(safeName)
+          const safeName = firstName ?? "";
+
+          await AsyncStorage.setItem("firstName", safeName);
+          setUserFirstName(safeName);
 
           setScreen("signupDetails");
         }}
@@ -165,7 +183,8 @@ export default function HomeScreen() {
       <PersonalDetailsPage
         token={accessToken}
         onBack={() => setScreen("signupOtp")}
-        onContinue={(firstName) => {
+        onContinue={async (firstName) => {
+          await AsyncStorage.setItem("firstName", firstName);
           setUserFirstName(firstName);
           setScreen("signupPermissions");
         }}
@@ -204,6 +223,7 @@ export default function HomeScreen() {
         token={accessToken}
         onLogout={async () => {
           await clearToken();
+          await AsyncStorage.removeItem("firstName");
 
           setAccessToken("");
           setUserFirstName("");

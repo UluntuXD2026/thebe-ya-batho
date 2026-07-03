@@ -56,13 +56,18 @@ interface Conversation {
 const AVATAR_COLORS = ['#C9A87C', '#B5845A', '#7D9B6A', '#4A6FA5', '#C4783A'];
 
 const contactName = (contact: EmergencyContact) =>
-  [contact.to.firstName, contact.to.lastName].filter(Boolean).join(' ') || contact.to.number;
+  contact.appUser
+    ? [contact.to?.firstName, contact.to?.lastName].filter(Boolean).join(' ') ||
+      contact.to?.number ||
+      contact.toNumber ||
+      'Unknown'
+    : contact.toNumber || 'Unknown';
 
 const toConversations = (contacts: EmergencyContact[]): Conversation[] =>
   contacts.map((contact, i) => ({
     id: contact._id,
     name: contactName(contact),
-    preview: contact.to.number,
+    preview: contact.to?.number || contact.toNumber || '',
     time: '',
     avatarBg: AVATAR_COLORS[i % AVATAR_COLORS.length],
     type: 'chat',

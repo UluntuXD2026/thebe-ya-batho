@@ -6,7 +6,7 @@ import {
   TouchableOpacity,
   SafeAreaView,
 } from "react-native";
-// import MapView, { Marker } from "react-native-maps";
+import MapView, { Marker } from "react-native-maps";
 
 import { API_BASE_URL } from "../../lib/config";
 
@@ -20,11 +20,16 @@ const EmergencyScreen: React.FC<Props> = ({ emergency, onHome, token }) => {
   const [name, setName] = useState("");
   const [locationName, setLocationName] = useState("Loading...");
   const [status, setStatus] = useState("");
-
-  console.log(emergency);
+  const hasLocation =
+    emergency?.data?.location?.lat != null &&
+    emergency?.data?.location?.lng != null;
 
   const formatTime = (isoString: string) => {
+    if (!isoString) return "Unknown time";
+
     const date = new Date(isoString);
+    if (isNaN(date.getTime())) return "Unknown time";
+
     const now = new Date();
 
     const diffMs = now.getTime() - date.getTime();
@@ -94,12 +99,17 @@ const EmergencyScreen: React.FC<Props> = ({ emergency, onHome, token }) => {
     };
 
     const loadLocation = async () => {
+      if (!hasLocation) {
+        setLocationName("Not available");
+        return;
+      }
       const { lat, lng } = emergency.data.location;
       const name = await getLocationName(lat, lng);
       setLocationName(name);
     };
 
     const checkStatus = async (emergency: any) => {
+      if (!emergency?.data?.emergencyId) return;
       const data = await fetch(
         `${API_BASE_URL}/emergency/getEmergencyFromId/${emergency.data.emergencyId}`,
         {
@@ -116,35 +126,39 @@ const EmergencyScreen: React.FC<Props> = ({ emergency, onHome, token }) => {
 
     getName();
     loadLocation();
-    checkStatus(emergency)
+    if (emergency?.data?.emergencyId) checkStatus(emergency);
   }, [token]);
 
   return (
     <SafeAreaView style={styles.container}>
       {/* Map */}
-      {/* <MapView
+      <MapView
         style={styles.map}
         initialRegion={{
-          latitude: emergency.data.location.lat,
-          longitude: emergency.data.location.lng,
-          latitudeDelta: 0.01,
-          longitudeDelta: 0.01,
+          latitude: hasLocation ? emergency.data.location.lat : -25.7479,
+          longitude: hasLocation ? emergency.data.location.lng : 28.2293,
+          latitudeDelta: hasLocation ? 0.01 : 5,
+          longitudeDelta: hasLocation ? 0.01 : 5,
         }}
       >
-        <Marker 
-          coordinate={{
-            latitude: emergency.data.location.lat,
-            longitude: emergency.data.location.lng
-          }}
-          title="Emergency"
-          description={`${emergency.data.type} emergency`}
-        />
-        </MapView> */}
+        {hasLocation && (
+          <Marker
+            coordinate={{
+              latitude: emergency.data.location.lat,
+              longitude: emergency.data.location.lng,
+            }}
+            title="Emergency"
+            description={`${emergency.data.type} emergency`}
+          />
+        )}
+      </MapView>
       {/* Bottom Sheet */}
       <View style={styles.bottomSheet}>
         <View style={styles.handle} />
 
-        <Text style={styles.title}>{status === "resolved" ? "Emergency already resolved": "Emergency"}</Text>
+        <Text style={styles.title}>
+          {status === "resolved" ? "Emergency already resolved" : "Emergency"}
+        </Text>
 
         <Text style={styles.description}>
           {name} has triggered an emergency for a {emergency.data.type} !
@@ -162,9 +176,13 @@ const EmergencyScreen: React.FC<Props> = ({ emergency, onHome, token }) => {
           </View>
         </View>
 
-        <TouchableOpacity style={styles.attendButton}>
-          <Text style={styles.attendButtonText}>{status === "resolved" ? "Attend Emergency(resolved)": "Attend Emergency"}</Text>
-        </TouchableOpacity>
+        {/* <TouchableOpacity style={styles.attendButton}>
+          <Text style={styles.attendButtonText}>
+            {status === "resolved"
+              ? "Attend Emergency(resolved)"
+              : "Attend Emergency"}
+          </Text>
+        </TouchableOpacity> */}
 
         <TouchableOpacity style={styles.doneButton} onPress={onHome}>
           <Text style={styles.doneButtonText}>Done</Text>
