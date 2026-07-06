@@ -89,3 +89,9 @@ export const markNotificationsByEmergency = (token: string, emergencyId: string)
     method: 'POST',
     token,
   });
+
+export const markNotificationsByRequest = (token: string, requestId: string) =>
+  request<{ message: string }>(`/notifications/mark-read-by-request/${requestId}`, {
+    method: 'POST',
+    token,
+  });

@@ -33,8 +33,11 @@ import EmergencyScreen from "../emergency/EmergencyScreen";
 import ProfileScreen from "./Profilescreen";
 import * as Notifications from "expo-notifications";
 import Constants from "expo-constants";
-import { savePushToken } from "../../lib/api";
-import { markNotificationsByEmergency } from "../../lib/api";
+import {
+  savePushToken,
+  markNotificationsByEmergency,
+  markNotificationsByRequest,
+} from "../../lib/api";
 
 type MyToken = {
   userid: string;
@@ -550,6 +553,18 @@ const HomePage: React.FC<Props> = ({
             .catch(() => {});
 
           setShowEmergencyScreen(true);
+        } else if (data?.requestId) {
+          markNotificationsByRequest(token, data.requestId)
+            .then(getNotifications)
+            .catch(() => {});
+
+          setActiveNotification({
+            _id: data.requestId,
+            title: content.title,
+            body: content.body,
+            data,
+          } as any);
+          setShowEmergencyModal(true);
         }
       },
     );
@@ -603,6 +618,20 @@ const HomePage: React.FC<Props> = ({
 
   const handleCancelEmergency = () => {
     setShowEmergencyModal(false);
+    if (activeNotification && !activeNotification.data?.emergencyId) {
+      if (activeNotification.data?.requestId) {
+        markNotificationsByRequest(token!, activeNotification.data.requestId)
+          .then((res) => {
+            console.log("mark-read-by-request SUCCEEDED:", JSON.stringify(res));
+            getNotifications();
+          })
+          .catch((err) => {
+            console.log("mark-read-by-request FAILED:", err.message);
+          });
+      } else if (activeNotification._id) {
+        markAsRead(activeNotification._id);
+      }
+    }
     setActiveNotification(null);
   };
 
