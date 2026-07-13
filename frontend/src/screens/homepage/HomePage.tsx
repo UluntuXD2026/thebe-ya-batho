@@ -11,6 +11,7 @@ import {
   Linking,
   Modal,
   ActivityIndicator,
+  TextInput
 } from "react-native";
 import { SvgXml } from "react-native-svg";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -42,6 +43,7 @@ import {
   markNotificationsByEmergency,
   markNotificationsByRequest,
 } from "../../lib/api";
+import HelpAlertSentScreen from "../emergency/HelpAlertSentScreen";
 
 type MyToken = {
   userid: string;
@@ -227,14 +229,15 @@ const MessageCircleIcon: React.FC<{ color?: string }> = ({
 interface EmergencyOption {
   id: string;
   label: string;
-  number: string;
 }
 
-const EMERGENCY_OPTIONS: Record<string, EmergencyOption> = {
-  Ambulance: { id: "ambulance", label: "Call an ambulance", number: "10177" },
-  Police: { id: "police", label: "Call the Police", number: "10111" },
-  Fire: { id: "fire", label: "Call Fire Fighter", number: "10111" },
-};
+const EMERGENCY_OPTIONS: EmergencyOption[] = [
+  { id: "sickness", label: "Sickness" },
+  { id: "crime", label: "Crime" },
+  { id: "accident", label: "Accident" },
+  { id: "violence", label: "Violence" },
+  { id: "other", label: "Other" },
+];
 
 // ── Bottom Nav ────────────────────────────────────────────────────────────────
 const BottomNav: React.FC<{
@@ -458,15 +461,15 @@ const HomePage: React.FC<Props> = ({
   const [showEmergencyModal, setShowEmergencyModal] = useState(false);
   const [selectedEmergency, setSelectedEmergency] = useState<any>(null);
 
-  const [confirmEmergencyVisible, setConfirmEmergencyVisible] = useState(false);
-  const [pendingEmergencyLabel, setPendingEmergencyLabel] = useState<
-    string | null
-  >(null);
+  const [pendingOption, setPendingOption] = useState<EmergencyOption | null>(
+    null,
+  );
+  const [confirmVisible, setConfirmVisible] = useState(false);
+  const [otherModalVisible, setOtherModalVisible] = useState(false);
+  const [otherDescription, setOtherDescription] = useState("");
   const [triggering, setTriggering] = useState(false);
-  const [showSOS, setShowSOS] = useState(false);
+  const [showAlertSent, setShowAlertSent] = useState(false);
   const [activeAlertId, setActiveAlertId] = useState<string | null>(null);
-  const [emergencyResultVisible, setEmergencyResultVisible] = useState(false);
-  const [emergencyResultSuccess, setEmergencyResultSuccess] = useState(true);
 
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(16)).current;
@@ -627,15 +630,17 @@ const HomePage: React.FC<Props> = ({
     "Contacts",
   ];
 
-  const handleEmergency = (label: string) => {
-    setPendingEmergencyLabel(label);
-    setConfirmEmergencyVisible(true);
+  const handleEmergency = (option: EmergencyOption) => {
+    setPendingOption(option);
+    if (option.id === "other") {
+      setOtherDescription("");
+      setOtherModalVisible(true);
+    } else {
+      setConfirmVisible(true);
+    }
   };
 
-  const handleConfirmEmergency = async () => {
-    if (!pendingEmergencyLabel) return;
-    const option = EMERGENCY_OPTIONS[pendingEmergencyLabel];
-    setConfirmEmergencyVisible(false);
+  const triggerAlert = async (type: string, description?: string) => {
     setTriggering(true);
 
     let lat: number | undefined;
@@ -654,8 +659,6 @@ const HomePage: React.FC<Props> = ({
       console.error("Location error:", error);
     }
 
-    let notifiedContacts = false;
-
     try {
       const res = await fetch(`${API_BASE_URL}/emergency/`, {
         method: "POST",
@@ -664,7 +667,8 @@ const HomePage: React.FC<Props> = ({
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          type: option.id,
+          type,
+          description,
           location:
             lat !== undefined && lng !== undefined ? { lat, lng } : undefined,
         }),
@@ -672,26 +676,39 @@ const HomePage: React.FC<Props> = ({
 
       if (!res.ok) throw new Error(`Server responded with ${res.status}`);
 
-      const responseData = await res.json();
-      notifiedContacts = true;
-      setActiveAlertId(responseData.alertId ?? null);
+      const data = await res.json();
+      setActiveAlertId(data.alertId ?? null);
       setHasActiveEmergency(true);
     } catch (error) {
       console.error("Emergency alert error:", error);
     }
 
-    setEmergencyResultSuccess(notifiedContacts);
-    setEmergencyResultVisible(true);
-
-    Linking.openURL(`tel:${option.number}`);
     setTriggering(false);
-    setPendingEmergencyLabel(null);
+    setPendingOption(null);
+    setShowAlertSent(true);
   };
 
-  const handleCancelEmergencyConfirm = () => {
-    setConfirmEmergencyVisible(false);
-    setPendingEmergencyLabel(null);
+  const handleConfirmEmergency = () => {
+    if (!pendingOption) return;
+    setConfirmVisible(false);
+    triggerAlert(pendingOption.id);
   };
+
+  const handleSubmitOther = () => {
+    if (!otherDescription.trim()) return;
+    setOtherModalVisible(false);
+    triggerAlert("other", otherDescription.trim());
+  };
+
+  const handleCancelConfirm = () => {
+    setConfirmVisible(false);
+    setPendingOption(null);
+  };
+
+  // const handleCancelEmergencyConfirm = () => {
+  //   setConfirmEmergencyVisible(false);
+  //   setPendingEmergencyLabel(null);
+  // };
 
   const handleAttendEmergency = () => {
     setShowEmergencyModal(false);
@@ -803,6 +820,16 @@ const HomePage: React.FC<Props> = ({
     return <HelpMeScreen onCancel={() => setShowHelpMe(false)} token={token} />;
   }
 
+  if (showAlertSent) {
+    return (
+      <HelpAlertSentScreen
+        token={token}
+        emergencyId={activeAlertId}
+        onDone={() => setShowAlertSent(false)}
+      />
+    );
+  }
+
   if (showManageContacts) {
     return (
       <ManageContactsPage
@@ -831,18 +858,18 @@ const HomePage: React.FC<Props> = ({
     );
   }
 
-  if (showSOS) {
-    return (
-      <SOSScreen
-        token={token}
-        emergencyId={activeAlertId}
-        onCancel={() => {
-          setShowSOS(false);
-          setActiveAlertId(null);
-        }}
-      />
-    );
-  }
+  // if (showSOS) {
+  //   return (
+  //     <SOSScreen
+  //       token={token}
+  //       emergencyId={activeAlertId}
+  //       onCancel={() => {
+  //         setShowSOS(false);
+  //         setActiveAlertId(null);
+  //       }}
+  //     />
+  //   );
+  // }
 
   if (showNotifications) {
     return (
@@ -1004,18 +1031,13 @@ const HomePage: React.FC<Props> = ({
               </Text>
             </View>
             <View style={styles.emergencyRow}>
-              <EmergencyBtn
-                label="Ambulance"
-                onPress={() => handleEmergency("Ambulance")}
-              />
-              <EmergencyBtn
-                label="Police"
-                onPress={() => handleEmergency("Police")}
-              />
-              <EmergencyBtn
-                label="Fire"
-                onPress={() => handleEmergency("Fire")}
-              />
+              {EMERGENCY_OPTIONS.map((option) => (
+                <EmergencyBtn
+                  key={option.id}
+                  label={option.label}
+                  onPress={() => handleEmergency(option)}
+                />
+              ))}
             </View>
           </View>
 
@@ -1157,26 +1179,26 @@ const HomePage: React.FC<Props> = ({
         </View>
       </Modal>
       <Modal
-        visible={confirmEmergencyVisible}
+        visible={confirmVisible}
         transparent
         animationType="fade"
-        onRequestClose={handleCancelEmergencyConfirm}
+        onRequestClose={handleCancelConfirm}
       >
         <View style={modalStyles.backdrop}>
           <View style={modalStyles.card}>
             <Text style={modalStyles.title}>Trigger Emergency?</Text>
             <Text style={modalStyles.body}>
               This will alert your emergency contacts
-              {pendingEmergencyLabel
-                ? ` for a ${pendingEmergencyLabel.toLowerCase()} emergency `
+              {pendingOption
+                ? ` about a ${pendingOption.label.toLowerCase()} emergency`
                 : ""}
-              and dial emergency services.
+              .
             </Text>
 
             <View style={modalStyles.btnRow}>
               <TouchableOpacity
                 style={modalStyles.cancelBtn}
-                onPress={handleCancelEmergencyConfirm}
+                onPress={handleCancelConfirm}
                 activeOpacity={0.8}
                 disabled={triggering}
               >
@@ -1199,27 +1221,39 @@ const HomePage: React.FC<Props> = ({
           </View>
         </View>
       </Modal>
-      <Modal visible={emergencyResultVisible} transparent animationType="fade">
+      <Modal visible={otherModalVisible} transparent animationType="fade">
         <View style={modalStyles.backdrop}>
           <View style={modalStyles.card}>
-            <Text style={modalStyles.title}>
-              {emergencyResultSuccess
-                ? "Contacts Alerted"
-                : "Couldn't Reach Server"}
-            </Text>
-            <Text style={modalStyles.body}>
-              {emergencyResultSuccess
-                ? "Your emergency contacts have been notified."
-                : "We couldn't reach the server, so your emergency contacts may not have been notified. Emergency services are still being called."}
-            </Text>
-
-            <TouchableOpacity
-              style={[modalStyles.attendBtn, { flex: 1 }]}
-              onPress={() => setEmergencyResultVisible(false)}
-              activeOpacity={0.85}
-            >
-              <Text style={modalStyles.attendText}>OK</Text>
-            </TouchableOpacity>
+            <Text style={modalStyles.title}>Describe your emergency</Text>
+            <TextInput
+              style={otherInputStyle}
+              placeholder="What's happening?"
+              placeholderTextColor="#AAAAAA"
+              value={otherDescription}
+              onChangeText={setOtherDescription}
+              multiline
+              autoFocus
+            />
+            <View style={modalStyles.btnRow}>
+              <TouchableOpacity
+                style={modalStyles.cancelBtn}
+                onPress={() => setOtherModalVisible(false)}
+                activeOpacity={0.8}
+              >
+                <Text style={modalStyles.cancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  modalStyles.attendBtn,
+                  !otherDescription.trim() && { opacity: 0.6 },
+                ]}
+                onPress={handleSubmitOther}
+                disabled={!otherDescription.trim()}
+                activeOpacity={0.8}
+              >
+                <Text style={modalStyles.attendText}>Send Alert</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>
@@ -1579,3 +1613,15 @@ const modalStyles = StyleSheet.create({
     color: "#FFF",
   },
 });
+const otherInputStyle = {
+  borderWidth: 1.5,
+  borderColor: COLORS.borderGray,
+  borderRadius: 12,
+  paddingHorizontal: 14,
+  paddingVertical: 12,
+  fontSize: 16,
+  color: COLORS.darkGray,
+  minHeight: 80,
+  textAlignVertical: "top" as const,
+  marginBottom: 16,
+};

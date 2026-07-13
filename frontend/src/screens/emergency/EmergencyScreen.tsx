@@ -132,7 +132,7 @@ const EmergencyScreen: React.FC<Props> = ({ emergency, onHome, token }) => {
   return (
     <SafeAreaView style={styles.container}>
       {/* Map */}
-      <MapView
+      {/* <MapView
         style={styles.map}
         initialRegion={{
           latitude: hasLocation ? emergency.data.location.lat : -25.7479,
@@ -151,7 +151,7 @@ const EmergencyScreen: React.FC<Props> = ({ emergency, onHome, token }) => {
             description={`${emergency.data.type} emergency`}
           />
         )}
-      </MapView>
+      </MapView> */}
       {/* Bottom Sheet */}
       <View style={styles.bottomSheet}>
         <View style={styles.handle} />

@@ -7,13 +7,14 @@ import {
   StatusBar,
   Animated,
   Platform,
-  Linking,
+  Modal,
+  TextInput,
+  ActivityIndicator,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { ActivityIndicator, Modal } from "react-native";
 import * as Location from "expo-location";
 
-import SOSScreen from "./SOSScreen";
+import HelpAlertSentScreen from "./HelpAlertSentScreen"
 
 import { useResponsive } from "@/constants/responsive";
 import { useHardwareBack } from "@/hooks/useHardwareBack";
@@ -32,18 +33,16 @@ const COLORS = {
 interface EmergencyOption {
   id: string;
   label: string;
-  number: string; // SA emergency numbers
-  silent?: boolean; // if true, skip the phone dialer redirect
 }
 
 const EMERGENCY_OPTIONS: EmergencyOption[] = [
-  { id: "ambulance", label: "Call an ambulance", number: "10177" },
-  { id: "police", label: "Call the Police", number: "10111" },
-  { id: "fire", label: "Call Fire Fighter", number: "10111" },
-  { id: "help", label: "Alert contacts for help", number: "", silent: true },
+  { id: "sickness", label: "Sickness" },
+  { id: "crime", label: "Crime" },
+  { id: "accident", label: "Accident" },
+  { id: "violence", label: "Violence" },
+  { id: "other", label: "Other" },
 ];
 
-// ── Main Component ────────────────────────────────────────────────────────────
 interface Props {
   onCancel?: () => void;
   token?: string;
@@ -51,32 +50,23 @@ interface Props {
 
 const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
   const { isTablet } = useResponsive();
-  const [showSOS, setShowSOS] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [otherModalVisible, setOtherModalVisible] = useState(false);
+  const [otherDescription, setOtherDescription] = useState("");
+  const [showAlertSent, setShowAlertSent] = useState(false);
+  const [activeAlertId, setActiveAlertId] = useState<string | null>(null);
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(40)).current;
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [activeAlertId, setActiveAlertId] = useState<string | null>(null);
-  const [resultVisible, setResultVisible] = useState(false);
-  const [resultSuccess, setResultSuccess] = useState(true);
 
   useEffect(() => {
     Animated.parallel([
-      Animated.timing(fadeAnim, {
-        toValue: 1,
-        duration: 350,
-        useNativeDriver: true,
-      }),
-      Animated.spring(slideAnim, {
-        toValue: 0,
-        friction: 8,
-        tension: 60,
-        useNativeDriver: true,
-      }),
+      Animated.timing(fadeAnim, { toValue: 1, duration: 350, useNativeDriver: true }),
+      Animated.spring(slideAnim, { toValue: 0, friction: 8, tension: 60, useNativeDriver: true }),
     ]).start();
   }, []);
 
-  const handleSelect = async (option: EmergencyOption) => {
-    setSelectedId(option.id);
+  const triggerAlert = async (type: string, description?: string) => {
+    setSelectedId(type);
 
     let lat: number | undefined;
     let lng: number | undefined;
@@ -94,8 +84,6 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
       console.error("Location error:", error);
     }
 
-    let notifiedContacts = false;
-
     try {
       const res = await fetch(`${API_BASE_URL}/emergency/`, {
         method: "POST",
@@ -104,27 +92,37 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          type: option.id,
-          location:
-            lat !== undefined && lng !== undefined ? { lat, lng } : undefined,
+          type,
+          description,
+          location: lat !== undefined && lng !== undefined ? { lat, lng } : undefined,
         }),
       });
 
       if (!res.ok) throw new Error(`Server responded with ${res.status}`);
 
-      await res.json();
-      notifiedContacts = true;
+      const data = await res.json();
+      setActiveAlertId(data.alertId ?? null);
     } catch (error) {
       console.error("Emergency alert error:", error);
     }
 
-    setResultSuccess(notifiedContacts);
-    setResultVisible(true);
     setSelectedId(null);
+    setShowAlertSent(true);
+  };
 
-    if (!option.silent) {
-      Linking.openURL(`tel:${option.number}`);
+  const handleSelect = (option: EmergencyOption) => {
+    if (option.id === "other") {
+      setOtherDescription("");
+      setOtherModalVisible(true);
+      return;
     }
+    triggerAlert(option.id);
+  };
+
+  const handleSubmitOther = () => {
+    if (!otherDescription.trim()) return;
+    setOtherModalVisible(false);
+    triggerAlert("other", otherDescription.trim());
   };
 
   const handleCancel = () => {
@@ -133,8 +131,8 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
 
   useHardwareBack(
     useCallback(() => {
-      if (showSOS) {
-        setShowSOS(false);
+      if (showAlertSent) {
+        setShowAlertSent(false);
         return true;
       }
       if (onCancel) {
@@ -142,15 +140,17 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
         return true;
       }
       return false;
-    }, [showSOS, onCancel]),
+    }, [showAlertSent, onCancel]),
   );
 
-  if (showSOS) {
-    <SOSScreen
-      token={token}
-      emergencyId={activeAlertId}
-      onCancel={() => setShowSOS(false)}
-    />;
+  if (showAlertSent) {
+    return (
+      <HelpAlertSentScreen
+        token={token}
+        emergencyId={activeAlertId}
+        onDone={() => onCancel?.()}
+      />
+    );
   }
 
   return (
@@ -164,10 +164,8 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
           { opacity: fadeAnim, transform: [{ translateY: slideAnim }] },
         ]}
       >
-        {/* ── Title ── */}
         <Text style={styles.title}>Select your emergency</Text>
 
-        {/* ── Options ── */}
         <View style={styles.optionsBlock}>
           {EMERGENCY_OPTIONS.map((option) => (
             <TouchableOpacity
@@ -186,42 +184,46 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
           ))}
         </View>
 
-        {/* ── Spacer ── */}
         <View style={styles.spacer} />
 
-        {/* ── Cancel ── */}
-        <TouchableOpacity
-          style={styles.cancelBtn}
-          onPress={handleCancel}
-          activeOpacity={0.85}
-        >
+        <TouchableOpacity style={styles.cancelBtn} onPress={handleCancel} activeOpacity={0.85}>
           <Text style={styles.cancelText}>Cancel</Text>
         </TouchableOpacity>
       </Animated.View>
-      <Modal visible={resultVisible} transparent animationType="fade">
-        <View style={resultStyles.backdrop}>
-          <View style={resultStyles.card}>
-            <Text style={resultStyles.title}>
-              {resultSuccess ? "Contacts Alerted" : "Couldn't Reach Server"}
-            </Text>
-            <Text style={resultStyles.body}>
-              {resultSuccess
-                ? "Your emergency contacts have been notified."
-                : "We couldn't reach the server, so your emergency contacts may not have been notified. Emergency services are still being called."}
-            </Text>
 
-            <TouchableOpacity
-              style={resultStyles.btn}
-              onPress={() => {
-                setResultVisible(false);
-                if (resultSuccess) {
-                  setShowSOS(true);
-                }
-              }}
-              activeOpacity={0.85}
-            >
-              <Text style={resultStyles.btnText}>OK</Text>
-            </TouchableOpacity>
+      <Modal visible={otherModalVisible} transparent animationType="fade">
+        <View style={otherModalStyles.backdrop}>
+          <View style={otherModalStyles.card}>
+            <Text style={otherModalStyles.title}>Describe your emergency</Text>
+            <TextInput
+              style={otherModalStyles.input}
+              placeholder="What's happening?"
+              placeholderTextColor="#AAAAAA"
+              value={otherDescription}
+              onChangeText={setOtherDescription}
+              multiline
+              autoFocus
+            />
+            <View style={otherModalStyles.btnRow}>
+              <TouchableOpacity
+                style={otherModalStyles.cancelBtn}
+                onPress={() => setOtherModalVisible(false)}
+                activeOpacity={0.8}
+              >
+                <Text style={otherModalStyles.cancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  otherModalStyles.submitBtn,
+                  !otherDescription.trim() && { opacity: 0.6 },
+                ]}
+                onPress={handleSubmitOther}
+                disabled={!otherDescription.trim()}
+                activeOpacity={0.8}
+              >
+                <Text style={otherModalStyles.submitText}>Send Alert</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>
@@ -232,25 +234,14 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
 export default HelpMeScreen;
 
 const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: COLORS.pageBg,
-  },
+  safe: { flex: 1, backgroundColor: COLORS.pageBg },
   inner: {
     flex: 1,
     paddingHorizontal: 24,
     paddingTop: 48,
     paddingBottom: Platform.OS === "ios" ? 24 : 32,
   },
-  // On tablets/web, cap the content width and center it so options don't
-  // stretch edge-to-edge on very wide screens.
-  innerTablet: {
-    width: "100%",
-    maxWidth: 480,
-    alignSelf: "center",
-  },
-
-  // Title
+  innerTablet: { width: "100%", maxWidth: 480, alignSelf: "center" },
   title: {
     fontSize: 24,
     fontWeight: "700",
@@ -258,11 +249,7 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginBottom: 32,
   },
-
-  // Options
-  optionsBlock: {
-    gap: 16,
-  },
+  optionsBlock: { gap: 16 },
   optionBtn: {
     borderWidth: 1.5,
     borderColor: COLORS.borderGray,
@@ -271,15 +258,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: COLORS.pageBg,
   },
-  optionText: {
-    fontSize: 16,
-    color: COLORS.darkGray,
-    fontWeight: "400",
-  },
-
+  optionText: { fontSize: 16, color: COLORS.darkGray, fontWeight: "400" },
   spacer: { flex: 1 },
-
-  // Cancel
   cancelBtn: {
     backgroundColor: COLORS.primary,
     borderRadius: 14,
@@ -291,14 +271,10 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     elevation: 5,
   },
-  cancelText: {
-    color: "#FFFFFF",
-    fontSize: 16,
-    fontWeight: "700",
-    letterSpacing: 0.3,
-  },
+  cancelText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700", letterSpacing: 0.3 },
 });
-const resultStyles = StyleSheet.create({
+
+const otherModalStyles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.45)",
@@ -306,33 +282,36 @@ const resultStyles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: 24,
   },
-  card: {
-    width: "100%",
-    backgroundColor: "#FFF",
-    borderRadius: 20,
-    padding: 22,
-  },
-  title: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: COLORS.black,
-    marginBottom: 8,
-  },
-  body: {
-    fontSize: 14,
+  card: { width: "100%", backgroundColor: "#FFF", borderRadius: 20, padding: 22 },
+  title: { fontSize: 18, fontWeight: "700", color: COLORS.black, marginBottom: 14 },
+  input: {
+    borderWidth: 1.5,
+    borderColor: COLORS.borderGray,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 16,
     color: COLORS.darkGray,
-    marginBottom: 20,
-    lineHeight: 20,
+    minHeight: 80,
+    textAlignVertical: "top",
+    marginBottom: 16,
   },
-  btn: {
-    backgroundColor: COLORS.primary,
-    borderRadius: 14,
-    paddingVertical: 16,
+  btnRow: { flexDirection: "row", gap: 10 },
+  cancelBtn: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 50,
+    borderWidth: 1.5,
+    borderColor: COLORS.borderGray,
     alignItems: "center",
   },
-  btnText: {
-    color: "#FFF",
-    fontSize: 16,
-    fontWeight: "700",
+  cancelText: { fontSize: 14, fontWeight: "700", color: COLORS.darkGray },
+  submitBtn: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 50,
+    backgroundColor: COLORS.primary,
+    alignItems: "center",
   },
+  submitText: { fontSize: 14, fontWeight: "700", color: "#FFF" },
 });
