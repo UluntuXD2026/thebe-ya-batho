@@ -7,6 +7,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 
 import { logout } from '../../lib/api';
 
@@ -66,7 +67,8 @@ const ProfileScreen: React.FC<Props> = ({
 
       {/* Content */}
       <View style={styles.content}>
-        <View style={styles.avatarLarge} />
+        <Ionicons name="person-circle" size={120} color="#999" />
+        {/* <View style={styles.avatarLarge} /> */}
 
         <View style={styles.nameBlock}>
           <Text style={styles.name}>Hi, {displayName}</Text>

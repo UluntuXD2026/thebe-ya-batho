@@ -10,7 +10,7 @@ import {
   Linking,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { ActivityIndicator } from "react-native";
+import { ActivityIndicator, Modal } from "react-native";
 import * as Location from "expo-location";
 
 import SOSScreen from "./SOSScreen";
@@ -33,12 +33,14 @@ interface EmergencyOption {
   id: string;
   label: string;
   number: string; // SA emergency numbers
+  silent?: boolean; // if true, skip the phone dialer redirect
 }
 
 const EMERGENCY_OPTIONS: EmergencyOption[] = [
   { id: "ambulance", label: "Call an ambulance", number: "10177" },
   { id: "police", label: "Call the Police", number: "10111" },
   { id: "fire", label: "Call Fire Fighter", number: "10111" },
+  { id: "help", label: "Alert contacts for help", number: "", silent: true },
 ];
 
 // ── Main Component ────────────────────────────────────────────────────────────
@@ -54,6 +56,8 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
   const slideAnim = useRef(new Animated.Value(40)).current;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activeAlertId, setActiveAlertId] = useState<string | null>(null);
+  const [resultVisible, setResultVisible] = useState(false);
+  const [resultSuccess, setResultSuccess] = useState(true);
 
   useEffect(() => {
     Animated.parallel([
@@ -72,15 +76,13 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
   }, []);
 
   const handleSelect = async (option: EmergencyOption) => {
-    // Try to get a location fix, but never let a location failure block the
-    // call — dialing emergency services matters more than having coordinates.
     setSelectedId(option.id);
+
     let lat: number | undefined;
     let lng: number | undefined;
 
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
-
       if (status === "granted") {
         const location = await Location.getCurrentPositionAsync({
           accuracy: Location.Accuracy.High,
@@ -90,13 +92,8 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
       }
     } catch (error) {
       console.error("Location error:", error);
-      // No location available — we still proceed with the alert/call below.
     }
 
-    // Try to notify the backend (and in turn the user's emergency contacts).
-    // This is best-effort: if it fails, the user still needs to be connected
-    // to emergency services, and needs to know their contacts may not have
-    // been notified.
     let notifiedContacts = false;
 
     try {
@@ -113,26 +110,20 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
         }),
       });
 
-      if (!res.ok) {
-        throw new Error(`Server responded with ${res.status}`);
-      }
+      if (!res.ok) throw new Error(`Server responded with ${res.status}`);
 
-      const responseData = await res.json();
+      await res.json();
       notifiedContacts = true;
-      setActiveAlertId(responseData.alertId ?? null);
     } catch (error) {
       console.error("Emergency alert error:", error);
-      alert(
-        "Couldn't reach the server, so your emergency contacts may not have been notified. Dialing emergency services now.",
-      );
     }
 
-    // Always dial, regardless of whether the backend call succeeded.
-    Linking.openURL(`tel:${option.number}`);
+    setResultSuccess(notifiedContacts);
+    setResultVisible(true);
     setSelectedId(null);
 
-    if (notifiedContacts) {
-      setShowSOS(true);
+    if (!option.silent) {
+      Linking.openURL(`tel:${option.number}`);
     }
   };
 
@@ -159,7 +150,7 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
       token={token}
       emergencyId={activeAlertId}
       onCancel={() => setShowSOS(false)}
-    />
+    />;
   }
 
   return (
@@ -207,6 +198,33 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
           <Text style={styles.cancelText}>Cancel</Text>
         </TouchableOpacity>
       </Animated.View>
+      <Modal visible={resultVisible} transparent animationType="fade">
+        <View style={resultStyles.backdrop}>
+          <View style={resultStyles.card}>
+            <Text style={resultStyles.title}>
+              {resultSuccess ? "Contacts Alerted" : "Couldn't Reach Server"}
+            </Text>
+            <Text style={resultStyles.body}>
+              {resultSuccess
+                ? "Your emergency contacts have been notified."
+                : "We couldn't reach the server, so your emergency contacts may not have been notified. Emergency services are still being called."}
+            </Text>
+
+            <TouchableOpacity
+              style={resultStyles.btn}
+              onPress={() => {
+                setResultVisible(false);
+                if (resultSuccess) {
+                  setShowSOS(true);
+                }
+              }}
+              activeOpacity={0.85}
+            >
+              <Text style={resultStyles.btnText}>OK</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -278,5 +296,43 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "700",
     letterSpacing: 0.3,
+  },
+});
+const resultStyles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: 24,
+  },
+  card: {
+    width: "100%",
+    backgroundColor: "#FFF",
+    borderRadius: 20,
+    padding: 22,
+  },
+  title: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: COLORS.black,
+    marginBottom: 8,
+  },
+  body: {
+    fontSize: 14,
+    color: COLORS.darkGray,
+    marginBottom: 20,
+    lineHeight: 20,
+  },
+  btn: {
+    backgroundColor: COLORS.primary,
+    borderRadius: 14,
+    paddingVertical: 16,
+    alignItems: "center",
+  },
+  btnText: {
+    color: "#FFF",
+    fontSize: 16,
+    fontWeight: "700",
   },
 });

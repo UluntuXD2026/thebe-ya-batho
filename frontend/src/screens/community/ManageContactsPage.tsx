@@ -12,6 +12,8 @@ import {
   FlatList,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { Modal } from "react-native";
+import { setContactName } from "../../lib/api";
 
 import {
   ReceivedContactRequest,
@@ -81,6 +83,10 @@ const ManageContactsPage: React.FC<Props> = ({
   const [requests, setRequests] = useState<ReceivedContactRequest[]>([]);
   const [loadingRequests, setLoadingRequests] = useState(false);
   const [processingId, setProcessingId] = useState<string | null>(null);
+  const [nameModalVisible, setNameModalVisible] = useState(false);
+  const [pendingContactId, setPendingContactId] = useState<string | null>(null);
+  const [contactNameInput, setContactNameInput] = useState("");
+  const [savingName, setSavingName] = useState(false);
 
   const refreshRequests = () => {
     if (!token) return;
@@ -95,22 +101,49 @@ const ManageContactsPage: React.FC<Props> = ({
     refreshRequests();
   }, [token]);
 
+  const isValidSANumber = (value: string) => {
+    const trimmed = value.trim();
+    return /^(0[6-8][0-9]{8}|\+27[6-8][0-9]{8})$/.test(trimmed);
+  };
+
   const handleSendRequest = async () => {
-    if (!token || phone.trim().length < 9) {
-      setError("Enter a valid phone number");
+    if (!token || !isValidSANumber(phone)) {
+      setError("Enter a valid South African number");
       return;
     }
     setError("");
     setSuccess("");
     setSending(true);
     try {
-      await sendContactRequest(token, `+27${phone.trim()}`);
-      setSuccess("Request sent. They will show up here once accepted.");
+      const result = await sendContactRequest(token, phone.trim());
       setPhone("");
+
+      if (result.request && result.request.appUser === false) {
+        setPendingContactId(result.request._id);
+        setContactNameInput("");
+        setNameModalVisible(true);
+      } else {
+        setSuccess("Request sent. They will show up here once accepted.");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to send request");
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleSaveContactName = async () => {
+    if (!token || !pendingContactId || !contactNameInput.trim()) return;
+    setSavingName(true);
+    try {
+      await setContactName(token, pendingContactId, contactNameInput.trim());
+      setSuccess("Added as an emergency contact.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save name");
+    } finally {
+      setSavingName(false);
+      setNameModalVisible(false);
+      setPendingContactId(null);
     }
   };
 
@@ -208,7 +241,6 @@ const ManageContactsPage: React.FC<Props> = ({
           >
             <Text style={styles.label}>Phone Number</Text>
             <View style={styles.inputWrap}>
-              <Text style={styles.dialCode}>+27</Text>
               <TextInput
                 style={styles.input}
                 placeholder="__ __ __ __ __"
@@ -216,7 +248,7 @@ const ManageContactsPage: React.FC<Props> = ({
                 keyboardType="phone-pad"
                 value={phone}
                 onChangeText={setPhone}
-                maxLength={9}
+                maxLength={12}
                 returnKeyType="done"
               />
             </View>
@@ -289,6 +321,38 @@ const ManageContactsPage: React.FC<Props> = ({
           />
         )}
       </KeyboardAvoidingView>
+      <Modal visible={nameModalVisible} transparent animationType="fade">
+        <View style={nameModalStyles.backdrop}>
+          <View style={nameModalStyles.card}>
+            <Text style={nameModalStyles.title}>Add a name</Text>
+            <Text style={nameModalStyles.subtitle}>
+              This person isn't on the app yet. Give them a name so you can
+              recognize them in your contacts list.
+            </Text>
+            <TextInput
+              style={nameModalStyles.input}
+              placeholder="e.g. Mom, John"
+              placeholderTextColor={COLORS.lightGray}
+              value={contactNameInput}
+              onChangeText={setContactNameInput}
+              autoFocus
+            />
+            <TouchableOpacity
+              style={[
+                styles.btnPrimary,
+                (!contactNameInput.trim() || savingName) && styles.btnDisabled,
+              ]}
+              onPress={handleSaveContactName}
+              disabled={!contactNameInput.trim() || savingName}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.btnPrimaryText}>
+                {savingName ? "Saving..." : "Save"}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -370,12 +434,6 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.inputBg,
     marginBottom: 16,
   },
-  dialCode: {
-    fontSize: 16,
-    color: COLORS.darkGray,
-    fontWeight: "600",
-    marginRight: 8,
-  },
   input: {
     flex: 1,
     fontSize: 16,
@@ -442,4 +500,42 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   rejectText: { color: COLORS.darkGray, fontSize: 13, fontWeight: "700" },
+});
+
+const nameModalStyles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: 24,
+  },
+  card: {
+    width: "100%",
+    backgroundColor: "#FFF",
+    borderRadius: 20,
+    padding: 22,
+  },
+  title: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: COLORS.black,
+    marginBottom: 8,
+  },
+  subtitle: {
+    fontSize: 13,
+    color: COLORS.mediumGray,
+    marginBottom: 16,
+    lineHeight: 19,
+  },
+  input: {
+    borderWidth: 1.5,
+    borderColor: COLORS.borderGray,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 16,
+    color: COLORS.darkGray,
+    marginBottom: 16,
+  },
 });

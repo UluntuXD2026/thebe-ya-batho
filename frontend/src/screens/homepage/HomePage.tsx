@@ -10,11 +10,15 @@ import {
   Image,
   Linking,
   Modal,
+  ActivityIndicator,
 } from "react-native";
 import { SvgXml } from "react-native-svg";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { jwtDecode } from "jwt-decode";
 import { io, Socket } from "socket.io-client";
+import { Ionicons } from "@expo/vector-icons";
+import * as Location from "expo-location";
+import SOSScreen from "../emergency/SOSScreen";
 
 import {
   EmergencyContact,
@@ -51,7 +55,7 @@ const contactName = (contact: EmergencyContact) =>
       contact.to?.number ||
       contact.toNumber ||
       "Unknown"
-    : contact.toNumber || "Unknown";
+    : contact.contactName || contact.toNumber || "Unknown";
 
 const COLORS = {
   primary: "#E8573A",
@@ -219,6 +223,18 @@ const messageCircleXml = (
 const MessageCircleIcon: React.FC<{ color?: string }> = ({
   color = "#29274D",
 }) => <SvgXml xml={messageCircleXml(color)} width={22} height={22} />;
+
+interface EmergencyOption {
+  id: string;
+  label: string;
+  number: string;
+}
+
+const EMERGENCY_OPTIONS: Record<string, EmergencyOption> = {
+  Ambulance: { id: "ambulance", label: "Call an ambulance", number: "10177" },
+  Police: { id: "police", label: "Call the Police", number: "10111" },
+  Fire: { id: "fire", label: "Call Fire Fighter", number: "10111" },
+};
 
 // ── Bottom Nav ────────────────────────────────────────────────────────────────
 const BottomNav: React.FC<{
@@ -442,6 +458,16 @@ const HomePage: React.FC<Props> = ({
   const [showEmergencyModal, setShowEmergencyModal] = useState(false);
   const [selectedEmergency, setSelectedEmergency] = useState<any>(null);
 
+  const [confirmEmergencyVisible, setConfirmEmergencyVisible] = useState(false);
+  const [pendingEmergencyLabel, setPendingEmergencyLabel] = useState<
+    string | null
+  >(null);
+  const [triggering, setTriggering] = useState(false);
+  const [showSOS, setShowSOS] = useState(false);
+  const [activeAlertId, setActiveAlertId] = useState<string | null>(null);
+  const [emergencyResultVisible, setEmergencyResultVisible] = useState(false);
+  const [emergencyResultSuccess, setEmergencyResultSuccess] = useState(true);
+
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(16)).current;
 
@@ -601,9 +627,70 @@ const HomePage: React.FC<Props> = ({
     "Contacts",
   ];
 
-  const handleEmergency = (type: string) => {
-    console.log("Emergency:", type);
-    setHasActiveEmergency(true);
+  const handleEmergency = (label: string) => {
+    setPendingEmergencyLabel(label);
+    setConfirmEmergencyVisible(true);
+  };
+
+  const handleConfirmEmergency = async () => {
+    if (!pendingEmergencyLabel) return;
+    const option = EMERGENCY_OPTIONS[pendingEmergencyLabel];
+    setConfirmEmergencyVisible(false);
+    setTriggering(true);
+
+    let lat: number | undefined;
+    let lng: number | undefined;
+
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status === "granted") {
+        const location = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.High,
+        });
+        lat = location.coords.latitude;
+        lng = location.coords.longitude;
+      }
+    } catch (error) {
+      console.error("Location error:", error);
+    }
+
+    let notifiedContacts = false;
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/emergency/`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          type: option.id,
+          location:
+            lat !== undefined && lng !== undefined ? { lat, lng } : undefined,
+        }),
+      });
+
+      if (!res.ok) throw new Error(`Server responded with ${res.status}`);
+
+      const responseData = await res.json();
+      notifiedContacts = true;
+      setActiveAlertId(responseData.alertId ?? null);
+      setHasActiveEmergency(true);
+    } catch (error) {
+      console.error("Emergency alert error:", error);
+    }
+
+    setEmergencyResultSuccess(notifiedContacts);
+    setEmergencyResultVisible(true);
+
+    Linking.openURL(`tel:${option.number}`);
+    setTriggering(false);
+    setPendingEmergencyLabel(null);
+  };
+
+  const handleCancelEmergencyConfirm = () => {
+    setConfirmEmergencyVisible(false);
+    setPendingEmergencyLabel(null);
   };
 
   const handleAttendEmergency = () => {
@@ -643,14 +730,13 @@ const HomePage: React.FC<Props> = ({
     setShowNotifications(!showNotifications);
   };
 
-  // Hardware back inside Home's sub-views returns to the Home hub; at the
-  // hub itself there's no previous in-app page, so let the OS default happen.
   useHardwareBack(
     useCallback(() => {
       if (showProfile) {
         setShowProfile(false);
         return true;
       }
+
       if (showManageContacts) {
         setShowManageContacts(false);
         refreshContacts();
@@ -745,6 +831,19 @@ const HomePage: React.FC<Props> = ({
     );
   }
 
+  if (showSOS) {
+    return (
+      <SOSScreen
+        token={token}
+        emergencyId={activeAlertId}
+        onCancel={() => {
+          setShowSOS(false);
+          setActiveAlertId(null);
+        }}
+      />
+    );
+  }
+
   if (showNotifications) {
     return (
       <SafeAreaView style={styles.notificationScreen}>
@@ -817,16 +916,7 @@ const HomePage: React.FC<Props> = ({
               activeOpacity={0.75}
               onPress={() => setShowProfile(true)}
             >
-              <View
-                style={[
-                  styles.avatarWrap,
-                  {
-                    width: r.moderateScale(36),
-                    height: r.moderateScale(36),
-                    borderRadius: r.moderateScale(18),
-                  },
-                ]}
-              />
+              <Ionicons name="person-circle" size={38} color="#999" />
               <View style={styles.userInfo}>
                 <Text
                   style={[styles.greeting, { fontSize: r.moderateScale(15) }]}
@@ -853,6 +943,12 @@ const HomePage: React.FC<Props> = ({
               activeOpacity={0.75}
               onPress={handleNotifications}
             >
+              <Ionicons
+                name="notifications-outline"
+                size={r.moderateScale(24)}
+                color="#000" // swap for your theme color
+              />
+
               {notifications.length > 0 && (
                 <View style={styles.bellBadge}>
                   <Text style={styles.bellBadgeText}>
@@ -966,30 +1062,14 @@ const HomePage: React.FC<Props> = ({
 
             {/* Tabs */}
             <View style={styles.tabRow}>
-              {communityTabs.map((tab) => (
-                <TouchableOpacity
-                  key={tab}
-                  style={[
-                    styles.tabPill,
-                    communityTab === tab
-                      ? styles.tabPillActive
-                      : styles.tabPillInactive,
-                  ]}
-                  onPress={() => setCommunityTab(tab)}
-                  activeOpacity={0.75}
-                >
-                  <Text
-                    style={[
-                      styles.tabText,
-                      communityTab === tab
-                        ? styles.tabTextActive
-                        : styles.tabTextInactive,
-                    ]}
-                  >
-                    {tab}
-                  </Text>
-                </TouchableOpacity>
-              ))}
+              <TouchableOpacity
+                style={[styles.tabPill, styles.tabPillActive]}
+                activeOpacity={0.75}
+              >
+                <Text style={[styles.tabText, styles.tabTextActive]}>
+                  Emergency Contacts
+                </Text>
+              </TouchableOpacity>
             </View>
 
             {/* Messages */}
@@ -997,22 +1077,16 @@ const HomePage: React.FC<Props> = ({
               {contacts.length === 0 ? (
                 <Text style={styles.emptyText}>No emergency contacts yet</Text>
               ) : (
-                (communityTab === "Contacts"
-                  ? contacts
-                  : contacts.slice(0, 2)
-                ).map((contact) => (
+                contacts.map((contact) => (
                   <MessageRow
                     key={contact._id}
                     name={contactName(contact)}
                     preview={contact.to?.number || contact.toNumber || ""}
                     time=""
-                    onPress={
-                      communityTab === "Contacts"
-                        ? () =>
-                            Linking.openURL(
-                              `tel:${contact.to?.number || contact.toNumber || ""}`,
-                            )
-                        : undefined
+                    onPress={() =>
+                      Linking.openURL(
+                        `tel:${contact.to?.number || contact.toNumber || ""}`,
+                      )
                     }
                   />
                 ))
@@ -1079,6 +1153,73 @@ const HomePage: React.FC<Props> = ({
                 </TouchableOpacity>
               )}
             </View>
+          </View>
+        </View>
+      </Modal>
+      <Modal
+        visible={confirmEmergencyVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={handleCancelEmergencyConfirm}
+      >
+        <View style={modalStyles.backdrop}>
+          <View style={modalStyles.card}>
+            <Text style={modalStyles.title}>Trigger Emergency?</Text>
+            <Text style={modalStyles.body}>
+              This will alert your emergency contacts
+              {pendingEmergencyLabel
+                ? ` for a ${pendingEmergencyLabel.toLowerCase()} emergency `
+                : ""}
+              and dial emergency services.
+            </Text>
+
+            <View style={modalStyles.btnRow}>
+              <TouchableOpacity
+                style={modalStyles.cancelBtn}
+                onPress={handleCancelEmergencyConfirm}
+                activeOpacity={0.8}
+                disabled={triggering}
+              >
+                <Text style={modalStyles.cancelText}>Cancel</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={modalStyles.attendBtn}
+                onPress={handleConfirmEmergency}
+                activeOpacity={0.8}
+                disabled={triggering}
+              >
+                {triggering ? (
+                  <ActivityIndicator color="#FFF" />
+                ) : (
+                  <Text style={modalStyles.attendText}>Yes, trigger it</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+      <Modal visible={emergencyResultVisible} transparent animationType="fade">
+        <View style={modalStyles.backdrop}>
+          <View style={modalStyles.card}>
+            <Text style={modalStyles.title}>
+              {emergencyResultSuccess
+                ? "Contacts Alerted"
+                : "Couldn't Reach Server"}
+            </Text>
+            <Text style={modalStyles.body}>
+              {emergencyResultSuccess
+                ? "Your emergency contacts have been notified."
+                : "We couldn't reach the server, so your emergency contacts may not have been notified. Emergency services are still being called."}
+            </Text>
+
+            <TouchableOpacity
+              style={[modalStyles.attendBtn, { flex: 1 }]}
+              onPress={() => setEmergencyResultVisible(false)}
+              activeOpacity={0.85}
+            >
+              <Text style={modalStyles.attendText}>OK</Text>
+            </TouchableOpacity>
           </View>
         </View>
       </Modal>

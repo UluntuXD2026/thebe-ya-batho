@@ -57,11 +57,11 @@ const AVATAR_COLORS = ['#C9A87C', '#B5845A', '#7D9B6A', '#4A6FA5', '#C4783A'];
 
 const contactName = (contact: EmergencyContact) =>
   contact.appUser
-    ? [contact.to?.firstName, contact.to?.lastName].filter(Boolean).join(' ') ||
+    ? [contact.to?.firstName, contact.to?.lastName].filter(Boolean).join(" ") ||
       contact.to?.number ||
       contact.toNumber ||
-      'Unknown'
-    : contact.toNumber || 'Unknown';
+      "Unknown"
+    : contact.contactName || contact.toNumber || "Unknown";
 
 const toConversations = (contacts: EmergencyContact[]): Conversation[] =>
   contacts.map((contact, i) => ({
