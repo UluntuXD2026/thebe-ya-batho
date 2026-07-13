@@ -2,12 +2,14 @@ import React, { useRef, useEffect, useState, useCallback } from "react";
 import {
   View,
   Text,
+  TextInput,
   TouchableOpacity,
   StyleSheet,
   StatusBar,
   Animated,
   Platform,
   Linking,
+  Modal,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ActivityIndicator } from "react-native";
@@ -19,6 +21,7 @@ import { useResponsive } from "@/constants/responsive";
 import { useHardwareBack } from "@/hooks/useHardwareBack";
 
 import { API_BASE_URL } from "@/lib/config";
+import { getEmergencyContacts } from "@/lib/api";
 
 const COLORS = {
   primary: "#E8573A",
@@ -32,14 +35,29 @@ const COLORS = {
 interface EmergencyOption {
   id: string;
   label: string;
-  number: string; // SA emergency numbers
 }
 
 const EMERGENCY_OPTIONS: EmergencyOption[] = [
-  { id: "ambulance", label: "Call an ambulance", number: "10177" },
-  { id: "police", label: "Call the Police", number: "10111" },
-  { id: "fire", label: "Call Fire Fighter", number: "10111" },
+  { id: "sickness", label: "Sickness" },
+  { id: "crime", label: "Crime" },
+  { id: "accident", label: "Accident" },
+  { id: "violence", label: "Violence" },
+  { id: "other", label: "Other" },
 ];
+
+const OTHER_OPTION = EMERGENCY_OPTIONS[EMERGENCY_OPTIONS.length - 1];
+
+// Opens the device's native SMS composer pre-filled with the message and
+// recipients, so the user still has to tap send — there's no SMS gateway
+// wired into the backend to send these automatically.
+const openSmsComposer = (numbers: string[], message: string) => {
+  const recipients = numbers.join(",");
+  const separator = Platform.OS === "ios" ? "&" : "?";
+  const url = `sms:${recipients}${separator}body=${encodeURIComponent(message)}`;
+  Linking.openURL(url).catch(() => {
+    alert("Couldn't open your messaging app.");
+  });
+};
 
 // ── Main Component ────────────────────────────────────────────────────────────
 interface Props {
@@ -54,6 +72,8 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
   const slideAnim = useRef(new Animated.Value(40)).current;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activeAlertId, setActiveAlertId] = useState<string | null>(null);
+  const [otherModalVisible, setOtherModalVisible] = useState(false);
+  const [otherText, setOtherText] = useState("");
 
   useEffect(() => {
     Animated.parallel([
@@ -71,9 +91,9 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
     ]).start();
   }, []);
 
-  const handleSelect = async (option: EmergencyOption) => {
+  const sendEmergency = async (option: EmergencyOption, messageText: string) => {
     // Try to get a location fix, but never let a location failure block the
-    // call — dialing emergency services matters more than having coordinates.
+    // alert — reaching contacts matters more than having coordinates.
     setSelectedId(option.id);
     let lat: number | undefined;
     let lng: number | undefined;
@@ -90,13 +110,12 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
       }
     } catch (error) {
       console.error("Location error:", error);
-      // No location available — we still proceed with the alert/call below.
+      // No location available — we still proceed with texting contacts below.
     }
 
-    // Try to notify the backend (and in turn the user's emergency contacts).
-    // This is best-effort: if it fails, the user still needs to be connected
-    // to emergency services, and needs to know their contacts may not have
-    // been notified.
+    // Log the alert on the backend (also fires an in-app notification to any
+    // contacts who use the app). Best-effort: if it fails, the user still
+    // needs their contacts texted, so we don't let this block that.
     let notifiedContacts = false;
 
     try {
@@ -122,18 +141,51 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
       setActiveAlertId(responseData.alertId ?? null);
     } catch (error) {
       console.error("Emergency alert error:", error);
-      alert(
-        "Couldn't reach the server, so your emergency contacts may not have been notified. Dialing emergency services now.",
-      );
     }
 
-    // Always dial, regardless of whether the backend call succeeded.
-    Linking.openURL(`tel:${option.number}`);
+    // Always try to text the contacts, regardless of whether the backend
+    // call succeeded.
+    try {
+      const contacts = await getEmergencyContacts(token ?? "");
+      const numbers = contacts
+        .map((c) => c.to?.number)
+        .filter((n): n is string => !!n);
+
+      if (numbers.length === 0) {
+        alert("No emergency contacts found. Add emergency contacts first.");
+      } else {
+        const fullMessage =
+          lat !== undefined && lng !== undefined
+            ? `${messageText} My location: https://maps.google.com/?q=${lat},${lng}`
+            : messageText;
+        openSmsComposer(numbers, fullMessage);
+      }
+    } catch (error) {
+      console.error("Failed to load emergency contacts:", error);
+      alert("Couldn't load your emergency contacts.");
+    }
+
     setSelectedId(null);
 
     if (notifiedContacts) {
       setShowSOS(true);
     }
+  };
+
+  const handleSelect = (option: EmergencyOption) => {
+    if (option.id === OTHER_OPTION.id) {
+      setOtherText("");
+      setOtherModalVisible(true);
+      return;
+    }
+    sendEmergency(option, `Emergency: ${option.label}. I need help.`);
+  };
+
+  const handleSendOther = () => {
+    const trimmed = otherText.trim();
+    if (!trimmed) return;
+    setOtherModalVisible(false);
+    sendEmergency(OTHER_OPTION, `Emergency: ${trimmed}`);
   };
 
   const handleCancel = () => {
@@ -142,6 +194,10 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
 
   useHardwareBack(
     useCallback(() => {
+      if (otherModalVisible) {
+        setOtherModalVisible(false);
+        return true;
+      }
       if (showSOS) {
         setShowSOS(false);
         return true;
@@ -151,7 +207,7 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
         return true;
       }
       return false;
-    }, [showSOS, onCancel]),
+    }, [otherModalVisible, showSOS, onCancel]),
   );
 
   if (showSOS) {
@@ -207,6 +263,49 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
           <Text style={styles.cancelText}>Cancel</Text>
         </TouchableOpacity>
       </Animated.View>
+
+      {/* ── "Other" emergency modal ── */}
+      <Modal
+        visible={otherModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setOtherModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Type your emergency</Text>
+            <TextInput
+              style={styles.modalInput}
+              placeholder="Describe what's happening..."
+              placeholderTextColor={COLORS.borderGray}
+              value={otherText}
+              onChangeText={setOtherText}
+              multiline
+              autoFocus
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.modalCancelBtn}
+                onPress={() => setOtherModalVisible(false)}
+                activeOpacity={0.75}
+              >
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.modalSendBtn,
+                  !otherText.trim() && styles.modalSendBtnDisabled,
+                ]}
+                onPress={handleSendOther}
+                activeOpacity={0.85}
+                disabled={!otherText.trim()}
+              >
+                <Text style={styles.modalSendText}>Send</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -278,5 +377,71 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "700",
     letterSpacing: 0.3,
+  },
+
+  // "Other" modal
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: 24,
+  },
+  modalCard: {
+    width: "100%",
+    maxWidth: 420,
+    backgroundColor: COLORS.pageBg,
+    borderRadius: 16,
+    padding: 20,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: COLORS.black,
+    marginBottom: 14,
+    textAlign: "center",
+  },
+  modalInput: {
+    borderWidth: 1.5,
+    borderColor: COLORS.borderGray,
+    borderRadius: 12,
+    padding: 14,
+    minHeight: 100,
+    fontSize: 15,
+    color: COLORS.darkGray,
+    textAlignVertical: "top",
+    marginBottom: 18,
+  },
+  modalActions: {
+    flexDirection: "row",
+    gap: 12,
+  },
+  modalCancelBtn: {
+    flex: 1,
+    borderWidth: 1.5,
+    borderColor: COLORS.borderGray,
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: "center",
+  },
+  modalCancelText: {
+    color: COLORS.darkGray,
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  modalSendBtn: {
+    flex: 1,
+    backgroundColor: COLORS.primary,
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: "center",
+  },
+  modalSendBtnDisabled: {
+    opacity: 0.5,
+  },
+  modalSendText: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    fontWeight: "700",
   },
 });
