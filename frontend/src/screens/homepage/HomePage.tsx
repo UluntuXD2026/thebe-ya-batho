@@ -470,6 +470,7 @@ const HomePage: React.FC<Props> = ({
   const [triggering, setTriggering] = useState(false);
   const [showAlertSent, setShowAlertSent] = useState(false);
   const [activeAlertId, setActiveAlertId] = useState<string | null>(null);
+  const [alertSuccess, setAlertSuccess] = useState(true);
 
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(16)).current;
@@ -659,6 +660,7 @@ const HomePage: React.FC<Props> = ({
       console.error("Location error:", error);
     }
 
+    let succeeded = false;
     try {
       const res = await fetch(`${API_BASE_URL}/emergency/`, {
         method: "POST",
@@ -679,10 +681,12 @@ const HomePage: React.FC<Props> = ({
       const data = await res.json();
       setActiveAlertId(data.alertId ?? null);
       setHasActiveEmergency(true);
+      succeeded = true
     } catch (error) {
       console.error("Emergency alert error:", error);
     }
 
+    setAlertSuccess(succeeded)
     setTriggering(false);
     setPendingOption(null);
     setShowAlertSent(true);
@@ -704,11 +708,6 @@ const HomePage: React.FC<Props> = ({
     setConfirmVisible(false);
     setPendingOption(null);
   };
-
-  // const handleCancelEmergencyConfirm = () => {
-  //   setConfirmEmergencyVisible(false);
-  //   setPendingEmergencyLabel(null);
-  // };
 
   const handleAttendEmergency = () => {
     setShowEmergencyModal(false);
@@ -825,6 +824,7 @@ const HomePage: React.FC<Props> = ({
       <HelpAlertSentScreen
         token={token}
         emergencyId={activeAlertId}
+        success={alertSuccess}
         onDone={() => setShowAlertSent(false)}
       />
     );

@@ -57,6 +57,7 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
   const [activeAlertId, setActiveAlertId] = useState<string | null>(null);
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(40)).current;
+  const [alertSuccess, setAlertSuccess] = useState(true);
 
   useEffect(() => {
     Animated.parallel([
@@ -84,6 +85,7 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
       console.error("Location error:", error);
     }
 
+    let succeeded = false
     try {
       const res = await fetch(`${API_BASE_URL}/emergency/`, {
         method: "POST",
@@ -102,10 +104,12 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
 
       const data = await res.json();
       setActiveAlertId(data.alertId ?? null);
+      succeeded = true
     } catch (error) {
       console.error("Emergency alert error:", error);
     }
 
+    setAlertSuccess(succeeded)
     setSelectedId(null);
     setShowAlertSent(true);
   };
@@ -148,6 +152,7 @@ const HelpMeScreen: React.FC<Props> = ({ onCancel, token }) => {
       <HelpAlertSentScreen
         token={token}
         emergencyId={activeAlertId}
+        success={alertSuccess}
         onDone={() => onCancel?.()}
       />
     );
